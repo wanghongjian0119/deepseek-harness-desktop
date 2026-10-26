@@ -1312,6 +1312,9 @@ importers:
       '@deepseek-ai/dsh-client-ui-directory-picker-native':
         specifier: workspace:^
         version: link:../../packages/client/ui-directory-picker-native
+      '@deepseek-ai/dsh-client-ui-entry-customization':
+        specifier: workspace:^
+        version: link:../../packages/client/ui-entry-customization
       '@deepseek-ai/dsh-client-ui-goal':
         specifier: workspace:^
         version: link:../../packages/client/ui-goal
