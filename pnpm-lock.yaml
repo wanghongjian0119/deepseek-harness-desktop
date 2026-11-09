@@ -1281,6 +1281,9 @@ importers:
       '@deepseek-ai/dsh-acp-app':
         specifier: workspace:^
         version: link:../../packages/bundle/acp-app
+      '@deepseek-ai/dsh-action-cards':
+        specifier: workspace:^
+        version: link:../../packages/experimental/action-cards
       '@deepseek-ai/dsh-agent':
         specifier: workspace:^
         version: link:../../packages/core/agent
@@ -1299,6 +1302,9 @@ importers:
       '@deepseek-ai/dsh-agent-preset-registry':
         specifier: workspace:^
         version: link:../../packages/preset/agent-preset-registry
+      '@deepseek-ai/dsh-agent-team':
+        specifier: workspace:^
+        version: link:../../packages/team/agent-team
       '@deepseek-ai/dsh-agent-tool-presentation':
         specifier: workspace:^
         version: link:../../packages/core/agent-tool-presentation
@@ -1389,9 +1395,15 @@ importers:
       '@deepseek-ai/dsh-client-shortcuts':
         specifier: workspace:^
         version: link:../../packages/client/shortcuts
+      '@deepseek-ai/dsh-client-ui-action-cards':
+        specifier: workspace:^
+        version: link:../../packages/experimental/client-ui-action-cards
       '@deepseek-ai/dsh-client-ui-agent-preset':
         specifier: workspace:^
         version: link:../../packages/client/ui-agent-preset
+      '@deepseek-ai/dsh-client-ui-agent-team':
+        specifier: workspace:^
+        version: link:../../packages/client/ui-agent-team
       '@deepseek-ai/dsh-client-ui-approval':
         specifier: workspace:^
         version: link:../../packages/client/ui-approval
@@ -1407,15 +1419,18 @@ importers:
       '@deepseek-ai/dsh-client-ui-commands':
         specifier: workspace:^
         version: link:../../packages/client/ui-commands
+      '@deepseek-ai/dsh-client-ui-context-menu':
+        specifier: workspace:^
+        version: link:../../packages/client/ui-context-menu
       '@deepseek-ai/dsh-client-ui-conversation':
         specifier: workspace:^
         version: link:../../packages/client/ui-conversation
       '@deepseek-ai/dsh-client-ui-cordis':
         specifier: workspace:^
         version: link:../../packages/extensions/ui-cordis
-      '@deepseek-ai/dsh-client-ui-deepseek-model-label-1017':
+      '@deepseek-ai/dsh-client-ui-creation-recommendations':
         specifier: workspace:^
-        version: link:../../packages/client/ui-deepseek-model-label-1017
+        version: link:../../packages/experimental/client-ui-creation-recommendations
       '@deepseek-ai/dsh-client-ui-deliverables':
         specifier: workspace:^
         version: link:../../packages/client/ui-deliverables
@@ -1428,6 +1443,12 @@ importers:
       '@deepseek-ai/dsh-client-ui-entry-customization':
         specifier: workspace:^
         version: link:../../packages/client/ui-entry-customization
+      '@deepseek-ai/dsh-client-ui-file-actions':
+        specifier: workspace:^
+        version: link:../../packages/client/ui-file-actions
+      '@deepseek-ai/dsh-client-ui-file-drag':
+        specifier: workspace:^
+        version: link:../../packages/client/ui-file-drag
       '@deepseek-ai/dsh-client-ui-goal':
         specifier: workspace:^
         version: link:../../packages/client/ui-goal
@@ -1461,6 +1482,9 @@ importers:
       '@deepseek-ai/dsh-client-ui-plugin-market':
         specifier: workspace:^
         version: link:../../packages/client/ui-plugin-market
+      '@deepseek-ai/dsh-client-ui-plugin-recommendations':
+        specifier: workspace:^
+        version: link:../../packages/experimental/client-ui-plugin-recommendations
       '@deepseek-ai/dsh-client-ui-reference':
         specifier: workspace:^
         version: link:../../packages/client/ui-reference
@@ -1581,6 +1605,9 @@ importers:
       '@deepseek-ai/dsh-compaction-tool-result-pruner':
         specifier: workspace:^
         version: link:../../packages/compaction/compaction-tool-result-pruner
+      '@deepseek-ai/dsh-computer-use':
+        specifier: workspace:^
+        version: link:../../packages/computer-use/computer-use
       '@deepseek-ai/dsh-config-editor':
         specifier: workspace:^
         version: link:../../packages/boot/config-editor
@@ -1590,12 +1617,21 @@ importers:
       '@deepseek-ai/dsh-cordis-host-runner':
         specifier: workspace:^
         version: link:../../packages/extensions/cordis-host-runner
+      '@deepseek-ai/dsh-creation-recommendations':
+        specifier: workspace:^
+        version: link:../../packages/experimental/creation-recommendations
       '@deepseek-ai/dsh-credentials':
         specifier: workspace:^
         version: link:../../packages/credentials/credentials
       '@deepseek-ai/dsh-credentials-local':
         specifier: workspace:^
         version: link:../../packages/credentials/credentials-local
+      '@deepseek-ai/dsh-cua':
+        specifier: workspace:^
+        version: link:../../packages/experimental/cua
+      '@deepseek-ai/dsh-cua-bundle':
+        specifier: workspace:^
+        version: link:../../packages/experimental/cua-bundle
       '@deepseek-ai/dsh-deepseek-account':
         specifier: workspace:^
         version: link:../../packages/credentials/deepseek-account
@@ -1605,15 +1641,12 @@ importers:
       '@deepseek-ai/dsh-deepseek-llm-api-extensions':
         specifier: workspace:^
         version: link:../../packages/llm/deepseek-llm-api-extensions
+      '@deepseek-ai/dsh-deliverable-file-references':
+        specifier: workspace:^
+        version: link:../../packages/deliverables/deliverable-file-references
       '@deepseek-ai/dsh-deque':
         specifier: workspace:^
         version: link:../../packages/util/deque
-      '@deepseek-ai/dsh-experimental-agent-team':
-        specifier: workspace:^
-        version: link:../../packages/experimental/agent-team
-      '@deepseek-ai/dsh-experimental-agent-team-profile':
-        specifier: workspace:^
-        version: link:../../packages/experimental/agent-team-profile
       '@deepseek-ai/dsh-experimental-api-speech-to-text':
         specifier: workspace:^
         version: link:../../packages/experimental/api-speech-to-text
@@ -1623,24 +1656,48 @@ importers:
       '@deepseek-ai/dsh-experimental-badge-skill-bundle':
         specifier: workspace:^
         version: link:../../packages/experimental/badge-skill-bundle
-      '@deepseek-ai/dsh-experimental-client-ui-agent-team':
-        specifier: workspace:^
-        version: link:../../packages/experimental/client-ui-agent-team
       '@deepseek-ai/dsh-experimental-client-ui-cot-translation':
         specifier: workspace:^
         version: link:../../packages/experimental/client-ui-cot-translation
+      '@deepseek-ai/dsh-experimental-client-ui-forge':
+        specifier: workspace:^
+        version: link:../../packages/experimental/client-ui-forge
+      '@deepseek-ai/dsh-experimental-client-ui-stats':
+        specifier: workspace:^
+        version: link:../../packages/experimental/client-ui-stats
       '@deepseek-ai/dsh-experimental-client-ui-voice-input':
         specifier: workspace:^
         version: link:../../packages/experimental/client-ui-voice-input
       '@deepseek-ai/dsh-experimental-cot-translation-bundle':
         specifier: workspace:^
         version: link:../../packages/experimental/cot-translation-bundle
+      '@deepseek-ai/dsh-experimental-cua-macos':
+        specifier: workspace:^
+        version: link:../../packages/experimental/cua-macos
+      '@deepseek-ai/dsh-experimental-forge':
+        specifier: workspace:^
+        version: link:../../packages/experimental/forge
+      '@deepseek-ai/dsh-experimental-forge-bundle':
+        specifier: workspace:^
+        version: link:../../packages/experimental/forge-bundle
+      '@deepseek-ai/dsh-experimental-forge-github':
+        specifier: workspace:^
+        version: link:../../packages/experimental/forge-github
+      '@deepseek-ai/dsh-experimental-forge-session':
+        specifier: workspace:^
+        version: link:../../packages/experimental/forge-session
       '@deepseek-ai/dsh-experimental-inspector':
         specifier: workspace:^
         version: link:../../packages/experimental/inspector
       '@deepseek-ai/dsh-experimental-inspector-profile':
         specifier: workspace:^
         version: link:../../packages/experimental/inspector-profile
+      '@deepseek-ai/dsh-experimental-liveshare':
+        specifier: workspace:^
+        version: link:../../packages/experimental/liveshare
+      '@deepseek-ai/dsh-experimental-liveshare-protocol':
+        specifier: workspace:^
+        version: link:../../packages/experimental/liveshare-protocol
       '@deepseek-ai/dsh-experimental-plugin-market-bundle':
         specifier: workspace:^
         version: link:../../packages/experimental/plugin-market-bundle
@@ -1665,9 +1722,6 @@ importers:
       '@deepseek-ai/dsh-experimental-terminal-bundle':
         specifier: workspace:^
         version: link:../../packages/experimental/terminal-bundle
-      '@deepseek-ai/dsh-experimental-tool-agent-team':
-        specifier: workspace:^
-        version: link:../../packages/experimental/tool-agent-team
       '@deepseek-ai/dsh-experimental-tool-worktree':
         specifier: workspace:^
         version: link:../../packages/experimental/tool-worktree
@@ -1695,6 +1749,9 @@ importers:
       '@deepseek-ai/dsh-fs-observation-policy':
         specifier: workspace:^
         version: link:../../packages/fs/fs-observation-policy
+      '@deepseek-ai/dsh-fs-patch':
+        specifier: workspace:^
+        version: link:../../packages/fs/fs-patch
       '@deepseek-ai/dsh-fs-sandbox':
         specifier: workspace:^
         version: link:../../packages/fs/fs-sandbox
@@ -1779,18 +1836,27 @@ importers:
       '@deepseek-ai/dsh-mcp-client':
         specifier: workspace:^
         version: link:../../packages/mcp/mcp-client
+      '@deepseek-ai/dsh-mcp-manager':
+        specifier: workspace:^
+        version: link:../../packages/mcp/mcp-manager
       '@deepseek-ai/dsh-mcp-resources':
         specifier: workspace:^
         version: link:../../packages/mcp/mcp-resources
       '@deepseek-ai/dsh-message-feedback':
         specifier: workspace:^
         version: link:../../packages/feedback/message-feedback
+      '@deepseek-ai/dsh-message-quotes':
+        specifier: workspace:^
+        version: link:../../packages/session/message-quotes
       '@deepseek-ai/dsh-native-command':
         specifier: workspace:^
         version: link:../../packages/util/native-command
       '@deepseek-ai/dsh-office-to-pdf':
         specifier: workspace:^
         version: link:../../packages/document/office-to-pdf
+      '@deepseek-ai/dsh-official-bundles':
+        specifier: workspace:^
+        version: link:../../packages/util/official-bundles
       '@deepseek-ai/dsh-otel':
         specifier: workspace:^
         version: link:../../packages/telemetry/otel
@@ -1806,9 +1872,15 @@ importers:
       '@deepseek-ai/dsh-persona':
         specifier: workspace:^
         version: link:../../packages/preset/persona
+      '@deepseek-ai/dsh-personalized-recommendations':
+        specifier: workspace:^
+        version: link:../../packages/experimental/personalized-recommendations
       '@deepseek-ai/dsh-plan-mode':
         specifier: workspace:^
         version: link:../../packages/plan/plan-mode
+      '@deepseek-ai/dsh-plugin-detail':
+        specifier: workspace:^
+        version: link:../../packages/util/plugin-detail
       '@deepseek-ai/dsh-plugin-manager':
         specifier: workspace:^
         version: link:../../packages/boot/plugin-manager
@@ -1821,6 +1893,9 @@ importers:
       '@deepseek-ai/dsh-plugin-package-inventory-deepseek':
         specifier: workspace:^
         version: link:../../packages/llm/plugin-package-inventory-deepseek
+      '@deepseek-ai/dsh-plugin-recommendations':
+        specifier: workspace:^
+        version: link:../../packages/experimental/plugin-recommendations
       '@deepseek-ai/dsh-ptc-runtime':
         specifier: workspace:^
         version: link:../../packages/ptc-runtime/ptc-runtime
@@ -2016,6 +2091,9 @@ importers:
       '@deepseek-ai/dsh-token-meter':
         specifier: workspace:^
         version: link:../../packages/llm/token-meter
+      '@deepseek-ai/dsh-tool-agent-team':
+        specifier: workspace:^
+        version: link:../../packages/team/tool-agent-team
       '@deepseek-ai/dsh-tool-ask-user':
         specifier: workspace:^
         version: link:../../packages/interaction/tool-ask-user
@@ -2031,6 +2109,12 @@ importers:
       '@deepseek-ai/dsh-tool-cordis':
         specifier: workspace:^
         version: link:../../packages/extensions/tool-cordis
+      '@deepseek-ai/dsh-tool-executor-native':
+        specifier: workspace:^
+        version: link:../../packages/core/tool-executor-native
+      '@deepseek-ai/dsh-tool-executor-ptc':
+        specifier: workspace:^
+        version: link:../../packages/core/tool-executor-ptc
       '@deepseek-ai/dsh-tool-fs':
         specifier: workspace:^
         version: link:../../packages/fs/tool-fs

@@ -47,8 +47,8 @@ import { PAYLOAD_FORMAT } from './payload.ts'
 
 /** The dependency-only manifest whose closure is the payload. */
 const DEPLOY_ROOT_PACKAGE = 'dsh-desktop-web-runtime-pkg'
-/** Pinned Node runtime for download-path builds; must satisfy the repo engines (^22.19 || >=24). */
-const NODE_VERSION = 'v22.23.2'
+/** Pinned Node runtime for download-path builds; must satisfy the repo engines (>=24.9). */
+const NODE_VERSION = 'v24.22.2'
 /** Docs shipped by pnpm deploy that the payload does not need. */
 const DEPLOY_ONLY_DOCS = ['README.md', 'README.zh.md', 'README.i18n.yaml']
 
