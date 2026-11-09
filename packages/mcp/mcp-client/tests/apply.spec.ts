@@ -2,20 +2,21 @@
  * Tests for the mcp-client plugin's `apply` lifecycle entry point.
  * Isolated file so vi.mock of the MCP SDK doesn't pollute other test suites.
  */
+import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
 import assert from 'node:assert/strict'
-import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { describe, expect, it, vi, beforeEach, onTestFinished } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import type { Transport } from '@modelcontextprotocol/client'
 import SystemPrompt, { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { createScope } from '@deepseek-ai/dsh-scope'
-import type { Config } from '@deepseek-ai/dsh-mcp-client'
 
 // ---- Mock MCP SDK ----
 
 // vi.mock factories are hoisted above every import/const, so the mock fns and
 // class must be created inside vi.hoisted to exist when the factories run.
 const { mockConnect, mockClose, mockListTools, mockCallTool, mockSetNotificationHandler, MockClient } = vi.hoisted(() => {
-  const mockConnect = vi.fn<(_transport?: unknown, _options?: unknown) => Promise<void>>()
+  const mockConnect = vi.fn<() => Promise<void>>()
   const mockClose = vi.fn<() => Promise<void>>()
   const mockListTools = vi.fn<(_params?: Record<string, unknown>) => Promise<unknown>>()
   const mockCallTool = vi.fn<(
@@ -23,8 +24,15 @@ const { mockConnect, mockClose, mockListTools, mockCallTool, mockSetNotification
   ) => Promise<unknown>>()
   const mockSetNotificationHandler = vi.fn()
   class MockClient {
-    transport = {}
-    connect = mockConnect
+    transport: Transport | undefined
+    onclose: (() => void) | undefined
+    async connect(transport: Transport): Promise<void> {
+      this.transport = transport
+      const onclose = transport.onclose
+      transport.onclose = () => { onclose?.(); this.onclose?.() }
+      await transport.start()
+      await mockConnect.call(this)
+    }
     close = mockClose
     listTools = mockListTools
     callTool = mockCallTool
@@ -37,13 +45,28 @@ const { mockConnect, mockClose, mockListTools, mockCallTool, mockSetNotification
   return { mockConnect, mockClose, mockListTools, mockCallTool, mockSetNotificationHandler, MockClient }
 })
 
-vi.mock('@modelcontextprotocol/client', () => ({
+vi.mock('@modelcontextprotocol/client', async importOriginal => ({
+  ...await importOriginal<typeof import('@modelcontextprotocol/client')>(),
   Client: MockClient,
-  StreamableHTTPClientTransport: vi.fn(),
+  StreamableHTTPClientTransport: vi.fn(function () {
+    return {
+      onclose: undefined as (() => void) | undefined,
+      start: () => Promise.resolve(),
+      send: () => Promise.resolve(),
+      close() { this.onclose?.(); return Promise.resolve() },
+    }
+  }),
 }))
 
 vi.mock('@modelcontextprotocol/client/stdio', () => ({
-  StdioClientTransport: vi.fn(),
+  StdioClientTransport: vi.fn(function () {
+    return {
+      onclose: undefined as (() => void) | undefined,
+      start: () => Promise.resolve(),
+      send: () => Promise.resolve(),
+      close() { this.onclose?.(); return Promise.resolve() },
+    }
+  }),
 }))
 
 // vi.mock is hoisted above static imports, so the module under test sees the
@@ -54,8 +77,10 @@ import { apply, name, inject, Config as ConfigSchema } from '@deepseek-ai/dsh-mc
 
 async function mountRegistry(): Promise<Context> {
   const ctx = new Context()
+  onTestFinished(() => ctx.fiber.dispose())
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
+  await ctx.plugin(NativeToolExecutor)
   return ctx
 }
 
@@ -68,7 +93,7 @@ function sleep(ms: number): Promise<void> {
   return gate.promise
 }
 
-const stdioConfig: Config = {
+const stdioConfig = ConfigSchema({
   transport: 'stdio',
   serverName: 'srv',
   command: 'echo',
@@ -76,8 +101,9 @@ const stdioConfig: Config = {
   env: {},
   cwd: '',
   toolCallTimeoutMs: 60_000,
+  startupTimeoutMs: 30_000,
   failOnStartupError: false,
-}
+})
 
 // ---- Tests ----
 
@@ -125,7 +151,10 @@ describe('mcp-client plugin module exports', () => {
       serverName: 'srv',
       command: 'echo',
     } as never)
-    expect(omitted.reconnect).toEqual({ enabled: true, initialDelayMs: 500, maxDelayMs: 30_000, maxAttempts: 3 })
+    expect(omitted.startupTimeoutMs).toBeUndefined()
+    expect(omitted.closeTimeoutMs).toBe(5_000)
+    expect(omitted.expandTemplates).toBe(false)
+    expect(omitted.reconnect).toEqual({ enabled: true, initialDelayMs: 500, maxDelayMs: 30_000, maxAttempts: 10 })
 
     const partial = ConfigSchema({
       transport: 'stdio',
@@ -133,24 +162,7 @@ describe('mcp-client plugin module exports', () => {
       command: 'echo',
       reconnect: { initialDelayMs: 100 },
     } as never)
-    expect(partial.reconnect).toEqual({ enabled: true, initialDelayMs: 100, maxDelayMs: 30_000, maxAttempts: 3 })
-  })
-
-  it('Config schema materializes the startup timeout and accepts an override', () => {
-    const omitted = ConfigSchema({
-      transport: 'stdio',
-      serverName: 'srv',
-      command: 'echo',
-    } as never)
-    expect(omitted.startupTimeoutMs).toBe(15_000)
-
-    const explicit = ConfigSchema({
-      transport: 'stdio',
-      serverName: 'srv',
-      command: 'echo',
-      startupTimeoutMs: 3_000,
-    } as never)
-    expect(explicit.startupTimeoutMs).toBe(3_000)
+    expect(partial.reconnect).toEqual({ enabled: true, initialDelayMs: 100, maxDelayMs: 30_000, maxAttempts: 10 })
   })
 
   it('Config schema rejects an invalid reconnect block', () => {
@@ -170,8 +182,8 @@ describe('apply (plugin lifecycle)', () => {
   beforeEach(async () => {
     vi.clearAllMocks()
     mockConnect.mockResolvedValue(undefined)
-    mockClose.mockImplementation(function (this: { onclose?: () => void }) {
-      this.onclose?.()
+    mockClose.mockImplementation(function (this: { transport?: Transport }) {
+      this.transport?.onclose?.()
       return Promise.resolve()
     })
     mockListTools.mockResolvedValue({
@@ -201,43 +213,14 @@ describe('apply (plugin lifecycle)', () => {
   it('connects, syncs tools under the namespace, and registers a notification handler', async () => {
     await apply(ctx, stdioConfig)
 
-    await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__remote')).toBeDefined() })
     expect(mockConnect).toHaveBeenCalled()
     expect(mockListTools).toHaveBeenCalled()
     expect(mockSetNotificationHandler).toHaveBeenCalled()
+    expect(ctx.tools.get('mcp__srv__remote')).toBeDefined()
     expect(ctx.tools.get('remote')).toBeUndefined()
   })
 
-  it('bounds the attempt handshake and its tool-list read with the startup timeout', async () => {
-    await apply(ctx, { ...stdioConfig, startupTimeoutMs: 1_234 })
-
-    await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__remote')).toBeDefined() })
-    expect(mockConnect).toHaveBeenCalledWith(expect.anything(), { timeout: 1_234 })
-    expect(mockListTools).toHaveBeenCalledWith(undefined, { cacheMode: 'refresh', timeout: 1_234 })
-  })
-
-  it('falls back to the default startup timeout when the config omits it', async () => {
-    // stdioConfig is programmatic: no schema materialized the default for it.
-    await apply(ctx, stdioConfig)
-
-    await vi.waitFor(() => { expect(mockListTools).toHaveBeenCalled() })
-    expect(mockConnect).toHaveBeenCalledWith(expect.anything(), { timeout: 15_000 })
-    expect(mockListTools).toHaveBeenCalledWith(undefined, { cacheMode: 'refresh', timeout: 15_000 })
-  })
-
-  it('leaves the request timeout to the transport default on a list_changed re-sync', async () => {
-    await apply(ctx, stdioConfig)
-    await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__remote')).toBeDefined() })
-    mockListTools.mockClear()
-
-    const handler = mockSetNotificationHandler.mock.calls[0]![1] as () => void
-    handler()
-    await vi.waitFor(() => { expect(mockListTools).toHaveBeenCalled() })
-
-    expect(mockListTools).toHaveBeenCalledWith(undefined, { cacheMode: 'refresh' })
-  })
-
-  it('activates while the initial connection is still pending and publishes its tools when it lands', async () => {
+  it('keeps the Cordis plugin loading until initial discovery publishes its tools', async () => {
     const connection: PromiseWithResolvers<void> = Promise.withResolvers()
     mockConnect.mockImplementation(async () => {
       await connection.promise
@@ -246,22 +229,19 @@ describe('apply (plugin lifecycle)', () => {
     let activated = false
     const activation = Promise.resolve(fiber).then(() => { activated = true })
 
-    // The fiber settles with the connection still unresolved: an unreachable
-    // server must not hold Cordis consumers, or the Host's readiness signal,
-    // behind its attempt.
-    await activation
-    expect(activated).toBe(true)
-    expect(mockConnect).toHaveBeenCalled()
+    await vi.waitFor(() => { expect(mockConnect).toHaveBeenCalled() })
+    expect(activated).toBe(false)
     expect(ctx.tools.get('mcp__srv__remote')).toBeUndefined()
 
     connection.resolve()
-    await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__remote')).toBeDefined() })
+    await activation
+    expect(ctx.tools.get('mcp__srv__remote')).toBeDefined()
     await fiber.dispose()
   })
 
   it('rejects a duplicate serverName at load and leaves the first instance intact', async () => {
     await apply(ctx, stdioConfig)
-    await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__remote')).toBeDefined() })
+    expect(ctx.tools.get('mcp__srv__remote')).toBeDefined()
 
     await expect(apply(ctx, stdioConfig)).rejects.toThrow(/serverName "srv" is already in use/)
     expect(ctx.tools.get('mcp__srv__remote')).toBeDefined()
@@ -270,8 +250,8 @@ describe('apply (plugin lifecycle)', () => {
   it('closes the transport when its owner unloads during initial connection', async () => {
     const connecting: PromiseWithResolvers<void> = Promise.withResolvers()
     mockConnect.mockImplementation(() => connecting.promise)
-    mockClose.mockImplementation(function (this: { onclose?: () => void }) {
-      this.onclose?.()
+    mockClose.mockImplementation(function (this: { transport?: Transport }) {
+      this.transport?.onclose?.()
       connecting.resolve()
       return Promise.resolve()
     })
@@ -304,6 +284,7 @@ describe('apply (plugin lifecycle)', () => {
     const first = new Context()
     await first.plugin(SystemPrompt)
     await first.plugin(ToolRuntime)
+    await first.plugin(NativeToolExecutor)
     await apply(first, stdioConfig)
 
     await first.fiber.dispose()
@@ -314,6 +295,7 @@ describe('apply (plugin lifecycle)', () => {
     const second = new Context()
     await second.plugin(SystemPrompt)
     await second.plugin(ToolRuntime)
+    await second.plugin(NativeToolExecutor)
     await expect(apply(second, stdioConfig)).resolves.toBeUndefined()
     await second.fiber.dispose()
   })
@@ -326,17 +308,15 @@ describe('apply (plugin lifecycle)', () => {
     const second = apply(other, stdioConfig)
     await Promise.all([first, second])
 
-    await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__remote')).toBeDefined() })
-    await vi.waitFor(() => { expect(other.tools.get('mcp__srv__remote')).toBeDefined() })
+    expect(ctx.tools.get('mcp__srv__remote')).toBeDefined()
+    expect(other.tools.get('mcp__srv__remote')).toBeDefined()
   })
 
   it('logs error and registers no tools when connect fails; dispose closes the client', async () => {
-    const reported = vi.spyOn(ctx.logger, 'warn')
     mockConnect.mockRejectedValue(new Error('connection refused'))
 
     await apply(ctx, stdioConfig)
 
-    await vi.waitFor(() => { expect(reported).toHaveBeenCalledWith(expect.stringContaining('connection attempt failed')) })
     expect(mockListTools).not.toHaveBeenCalled()
     expect(ctx.tools.get('mcp__srv__remote')).toBeUndefined()
 
@@ -407,14 +387,15 @@ describe('apply (plugin lifecycle)', () => {
       failOnStartupError: true,
     })).rejects.toThrow('initial connection or tool synchronization failed')
 
-    expect(mockListTools).toHaveBeenCalledTimes(2)
+    expect(mockListTools).toHaveBeenCalledTimes(1)
     expect(ctx.tools.get('mcp__srv__remote')?.description).toBe('Foreign squatter')
     await ctx.fiber.dispose()
   })
 
   it('re-syncs tools on ToolListChanged notification', async () => {
     await apply(ctx, stdioConfig)
-    await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__remote')).toBeDefined() })
+
+    expect(ctx.tools.get('mcp__srv__remote')).toBeDefined()
 
     mockListTools.mockResolvedValue({
       tools: [{ name: 'updated', inputSchema: { type: 'object' } }],
@@ -429,7 +410,7 @@ describe('apply (plugin lifecycle)', () => {
 
   it('keeps the previous generation when a re-sync fails', async () => {
     await apply(ctx, stdioConfig)
-    await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__remote')).toBeDefined() })
+    expect(ctx.tools.get('mcp__srv__remote')).toBeDefined()
 
     const reported = vi.spyOn(ctx.logger, 'error')
     mockListTools.mockRejectedValue(new Error('flaky server'))
@@ -445,7 +426,6 @@ describe('apply (plugin lifecycle)', () => {
     // registry must survive to observe the unregistration.
     const fiber = ctx.plugin({ name: 'mcp-client', inject: ['tools'], apply }, stdioConfig)
     await fiber
-    await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__remote')).toBeDefined() })
 
     // Advance to a second generation first.
     mockListTools.mockResolvedValue({
@@ -465,8 +445,8 @@ describe('apply (plugin lifecycle)', () => {
   })
 
   it('effect disposer handles client.close failure gracefully', async () => {
-    mockClose.mockImplementation(function (this: { onclose?: () => void }) {
-      this.onclose?.()
+    mockClose.mockImplementation(function (this: { transport?: Transport }) {
+      this.transport?.onclose?.()
       return Promise.reject(new Error('already closed'))
     })
 
@@ -480,19 +460,20 @@ describe('apply (plugin lifecycle)', () => {
   })
 
   it('uses streamable-http config path', async () => {
-    const httpConfig: Config = {
+    const httpConfig = ConfigSchema({
       transport: 'streamable-http',
       serverName: 'web',
       url: 'http://localhost:3000/mcp',
       headers: { Authorization: 'Bearer x' },
       toolCallTimeoutMs: 30_000,
+      startupTimeoutMs: 30_000,
       failOnStartupError: false,
-    }
+    })
 
     await apply(ctx, httpConfig)
 
-    await vi.waitFor(() => { expect(ctx.tools.get('mcp__web__remote')).toBeDefined() })
     expect(mockConnect).toHaveBeenCalled()
+    expect(ctx.tools.get('mcp__web__remote')).toBeDefined()
   })
 })
 
