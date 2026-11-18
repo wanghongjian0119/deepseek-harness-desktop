@@ -1293,9 +1293,6 @@ importers:
       '@deepseek-ai/dsh-anonymous-user-id':
         specifier: workspace:^
         version: link:../../packages/identity/anonymous-user-id
-      '@deepseek-ai/dsh-api-account-controller':
-        specifier: workspace:^
-        version: link:../../packages/api/account-controller
       '@deepseek-ai/dsh-api-gateway':
         specifier: workspace:^
         version: link:../../packages/api/gateway
@@ -1377,6 +1374,9 @@ importers:
       '@deepseek-ai/dsh-client-shortcuts':
         specifier: workspace:^
         version: link:../../packages/client/shortcuts
+      '@deepseek-ai/dsh-client-ui-account-notifications':
+        specifier: workspace:^
+        version: link:../../packages/client/ui-account-notifications
       '@deepseek-ai/dsh-client-ui-action-cards':
         specifier: workspace:^
         version: link:../../packages/experimental/client-ui-action-cards
@@ -1617,9 +1617,9 @@ importers:
       '@deepseek-ai/dsh-deepseek-account':
         specifier: workspace:^
         version: link:../../packages/credentials/deepseek-account
-      '@deepseek-ai/dsh-deepseek-account-platform':
+      '@deepseek-ai/dsh-deepseek-chat-import':
         specifier: workspace:^
-        version: link:../../packages/credentials/deepseek-account-platform
+        version: link:../../packages/experimental/deepseek-chat-import
       '@deepseek-ai/dsh-deepseek-llm-api-extensions':
         specifier: workspace:^
         version: link:../../packages/llm/deepseek-llm-api-extensions
@@ -1629,6 +1629,9 @@ importers:
       '@deepseek-ai/dsh-deque':
         specifier: workspace:^
         version: link:../../packages/util/deque
+      '@deepseek-ai/dsh-error':
+        specifier: workspace:^
+        version: link:../../packages/util/error
       '@deepseek-ai/dsh-experimental-api-speech-to-text':
         specifier: workspace:^
         version: link:../../packages/experimental/api-speech-to-text
@@ -1833,9 +1836,9 @@ importers:
       '@deepseek-ai/dsh-native-command':
         specifier: workspace:^
         version: link:../../packages/util/native-command
-      '@deepseek-ai/dsh-office-to-pdf':
+      '@deepseek-ai/dsh-office-kit':
         specifier: workspace:^
-        version: link:../../packages/document/office-to-pdf
+        version: link:../../packages/document/office-kit
       '@deepseek-ai/dsh-official-bundles':
         specifier: workspace:^
         version: link:../../packages/util/official-bundles
@@ -2061,6 +2064,9 @@ importers:
       '@deepseek-ai/dsh-terminal-bash':
         specifier: workspace:^
         version: link:../../packages/terminal/terminal-bash
+      '@deepseek-ai/dsh-terminal-panel':
+        specifier: workspace:^
+        version: link:../../packages/experimental/terminal-panel
       '@deepseek-ai/dsh-time-context':
         specifier: workspace:^
         version: link:../../packages/context/time-context
@@ -2109,6 +2115,9 @@ importers:
       '@deepseek-ai/dsh-tool-jobs':
         specifier: workspace:^
         version: link:../../packages/jobs/tool-jobs
+      '@deepseek-ai/dsh-tool-office':
+        specifier: workspace:^
+        version: link:../../packages/document/tool-office
       '@deepseek-ai/dsh-tool-present':
         specifier: workspace:^
         version: link:../../packages/deliverables/tool-present
@@ -2181,6 +2190,9 @@ importers:
       '@deepseek-ai/dsh-util-crypto':
         specifier: workspace:^
         version: link:../../packages/util/crypto
+      '@deepseek-ai/dsh-util-ripgrep':
+        specifier: workspace:^
+        version: link:../../packages/util/ripgrep
       '@deepseek-ai/dsh-util-time':
         specifier: workspace:^
         version: link:../../packages/util/time
