@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { applyBrandTweaks } from '../src/payload-builder.ts'
+import { CLIENT_BUILD_RECORD_RELATIVE, applyBrandTweaks, readsOfficialClientBuild } from '../src/payload-builder.ts'
 
 const SIDEBAR_RELATIVE = ['runtime', 'node_modules', '@deepseek-ai', 'dsh-client-ui-sidebar', 'lib', 'client.js']
 const LOCALE_RELATIVE = ['runtime', 'node_modules', '@deepseek-ai', 'dsh-client-locale', 'lib', 'client.js']
@@ -89,7 +89,7 @@ const ruleBody = (css: string, suffix: string): string => {
 /** Run the tweak over a payload staged with one sidebar fixture. */
 async function patchSidebar(sidebar: string): Promise<string> {
   const root = makePayload({ sidebar })
-  await applyBrandTweaks(root)
+  await applyBrandTweaks(root, false)
   return read(root, SIDEBAR_RELATIVE)
 }
 
@@ -97,7 +97,7 @@ describe('applyBrandTweaks', () => {
   it('retitles both locale dictionaries, leaving their other entries alone', async () => {
     const root = makePayload({ locale: upstreamLocale() })
     try {
-      await applyBrandTweaks(root)
+      await applyBrandTweaks(root, false)
       const locale = read(root, LOCALE_RELATIVE)
       expect(locale).toContain('"brand.localBuild": "DeepSeek Harness"')
       expect(locale).not.toContain('DSH 本地构建')
@@ -175,10 +175,10 @@ describe('applyBrandTweaks', () => {
   it('is idempotent', async () => {
     const root = makePayload({ sidebar: sourceBuildCss('cguSKG'), locale: upstreamLocale() })
     try {
-      await applyBrandTweaks(root)
+      await applyBrandTweaks(root, false)
       const sidebar = read(root, SIDEBAR_RELATIVE)
       const locale = read(root, LOCALE_RELATIVE)
-      await applyBrandTweaks(root)
+      await applyBrandTweaks(root, false)
       expect(read(root, SIDEBAR_RELATIVE)).toBe(sidebar)
       expect(read(root, LOCALE_RELATIVE)).toBe(locale)
     } finally {
@@ -191,7 +191,7 @@ describe('applyBrandTweaks', () => {
     const renamed = 'export const zh = { "brand.somethingElse": "DSH 本地构建" };'
     const root = makePayload({ sidebar: rewritten, locale: renamed })
     try {
-      await expect(applyBrandTweaks(root)).resolves.toBeUndefined()
+      await expect(applyBrandTweaks(root, false)).resolves.toBeUndefined()
       expect(read(root, SIDEBAR_RELATIVE)).toBe(rewritten)
       expect(read(root, LOCALE_RELATIVE)).toBe(renamed)
     } finally {
@@ -202,7 +202,7 @@ describe('applyBrandTweaks', () => {
   it('skips a bundle that is absent without touching the other', async () => {
     const root = makePayload({ sidebar: sourceBuildCss('cguSKG') })
     try {
-      await expect(applyBrandTweaks(root)).resolves.toBeUndefined()
+      await expect(applyBrandTweaks(root, false)).resolves.toBeUndefined()
       expect(read(root, SIDEBAR_RELATIVE)).toContain('cguSKG_buildVersion')
     } finally {
       rmSync(root, { recursive: true, force: true })
@@ -212,7 +212,66 @@ describe('applyBrandTweaks', () => {
   it('skips quietly when neither bundle is present', async () => {
     const root = mkdtempSync(join(tmpdir(), 'dsh-brand-empty-'))
     try {
-      await expect(applyBrandTweaks(root)).resolves.toBeUndefined()
+      await expect(applyBrandTweaks(root, false)).resolves.toBeUndefined()
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('official client profile', () => {
+  it('leaves the sidebar and locale bundles exactly as built', async () => {
+    const sidebar = sourceBuildCss('cguSKG')
+    const locale = upstreamLocale()
+    const root = makePayload({ sidebar, locale })
+    try {
+      await applyBrandTweaks(root, true)
+      expect(read(root, SIDEBAR_RELATIVE)).toBe(sidebar)
+      expect(read(root, LOCALE_RELATIVE)).toBe(locale)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('retitles backtick-quoted locale values the built bundle writes', async () => {
+    const locale = 'export const zh = {\n\t"brand.localBuild": `DSH 本地构建`,\n};'
+    const root = makePayload({ locale })
+    try {
+      await applyBrandTweaks(root, false)
+      expect(read(root, LOCALE_RELATIVE)).toBe('export const zh = {\n\t"brand.localBuild": `DeepSeek Harness`,\n};')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('readsOfficialClientBuild', () => {
+  /** Write a build record carrying one profile into a scratch repository root. */
+  function record(root: string, environment: Record<string, string> | undefined): string {
+    const path = join(root, ...CLIENT_BUILD_RECORD_RELATIVE)
+    mkdirSync(dirname(path), { recursive: true })
+    writeFileSync(path, JSON.stringify({ formatVersion: 1, environment, artifacts: { fileCount: 0, sha256: '' } }))
+    return path
+  }
+
+  it('accepts the official profile and rejects a local one', () => {
+    const officialRoot = mkdtempSync(join(tmpdir(), 'dsh-record-'))
+    const localRoot = mkdtempSync(join(tmpdir(), 'dsh-record-'))
+    try {
+      expect(readsOfficialClientBuild(record(officialRoot, { DSH_CLIENT_BUILD_PROFILE: 'official' }))).toBe(true)
+      expect(readsOfficialClientBuild(record(localRoot, { DSH_CLIENT_BUILD_PROFILE: 'local' }))).toBe(false)
+      expect(readsOfficialClientBuild(record(localRoot, {}))).toBe(false)
+    } finally {
+      rmSync(officialRoot, { recursive: true, force: true })
+      rmSync(localRoot, { recursive: true, force: true })
+    }
+  })
+
+  it('names the build command when the record is missing', () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-record-'))
+    try {
+      expect(() => readsOfficialClientBuild(join(root, ...CLIENT_BUILD_RECORD_RELATIVE)))
+        .toThrow(/build:official/)
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

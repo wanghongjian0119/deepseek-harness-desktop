@@ -643,6 +643,30 @@ const BRAND_STACK_BOXES = ['localBuildBrand', 'brandIdentity', 'brandName'] as c
  */
 const BRAND_STACK_HEIGHT = '33px'
 
+/** Root build record stating which public values the client artifacts embed. */
+export const CLIENT_BUILD_RECORD_RELATIVE = ['.dsh-build', 'client-build-environment.json'] as const
+
+/**
+ * Read the client build profile from the root build's record.
+ *
+ * The record is the build's own statement of the values it embedded, so payload
+ * assembly never infers the profile from artifact contents. A missing record
+ * means the artifacts were not built by the root build, which is a misconfigured
+ * run rather than a payload to patch around.
+ * @param recordPath - absolute path of `.dsh-build/client-build-environment.json`.
+ * @returns whether the client artifacts were built with the `official` profile.
+ * @throws when the record is absent, naming the build command that writes it.
+ */
+export function readsOfficialClientBuild(recordPath: string): boolean {
+  if (!existsSync(recordPath)) {
+    throw new Error(
+      `assemble-payload: ${recordPath} is missing; run \`pnpm run build:official\` before assembling the payload`,
+    )
+  }
+  const record = JSON.parse(readFileSync(recordPath, 'utf8')) as { environment?: Record<string, string> }
+  return record.environment?.DSH_CLIENT_BUILD_PROFILE === 'official'
+}
+
 /**
  * Dress the sidebar brand row as "DeepSeek Harness" at release legibility.
  *
@@ -670,7 +694,16 @@ const BRAND_STACK_HEIGHT = '33px'
  * Failing an update over a font size would be a poor trade.
  * @param payload - assembled payload root containing `runtime/`.
  */
-export async function applyBrandTweaks(payload: string): Promise<void> {
+export async function applyBrandTweaks(payload: string, officialClientBuild: boolean): Promise<void> {
+  if (officialClientBuild) {
+    // The official profile already ships what these rewrites approximate: the
+    // `ui-brand-official` slots render the whale mark and the wordmark, and the
+    // document title reads `DSH_CLIENT_TITLE`. Restyling on top of that would
+    // force the release boxes to the stacked-layout height and distort the
+    // 24px wordmark, so the bundles stay exactly as built.
+    log('assemble-payload: official client profile owns the brand; leaving the sidebar and locale bundles as built')
+    return
+  }
   await retitleBrandName(payload)
   await resizeBrandRow(payload)
 }
@@ -687,15 +720,18 @@ async function retitleBrandName(payload: string): Promise<void> {
   }
   const source = readFileSync(target, 'utf8')
   // Both the zh and en dictionaries carry the key on its own line; the label is
-  // the only thing to change, so the key and its quoting survive verbatim.
-  const retitled = source.replace(/("brand\.localBuild"\s*:\s*")[^"]*(")/g, `$1${BRAND_NAME}$2`)
+  // the only thing to change, so the key and its quoting survive verbatim. The
+  // built bundles quote labels with backticks, but a source-level bundle may use
+  // either quote, so the pattern accepts all three.
+  const retitled = source.replace(/("brand\.localBuild"\s*:\s*)(["'`])[^"'`]*\2/g, `$1$2${BRAND_NAME}$2`)
   if (retitled === source) {
     // An unchanged file means either the key moved or the dictionary already
-    // ships this name — upstream adopted it in 0.1.6-alpha.2. Both leave the
-    // payload as built, but only the first is a sign to re-check the patch.
-    log(source.includes('"brand.localBuild"')
+    // ships this name. Both leave the payload as built, but only the first is a
+    // sign to re-check the patch, so report the value actually found.
+    const current = /"brand\.localBuild"\s*:\s*(["'`])([^"'`]*)\1/.exec(source)?.[2]
+    log(current === BRAND_NAME
       ? `assemble-payload: brand name already reads ${BRAND_NAME}, nothing to retitle`
-      : 'assemble-payload: brand.localBuild entry not found; upstream copy moved, leaving the name alone')
+      : `assemble-payload: brand.localBuild value not rewritten (${current === undefined ? 'no entry found' : JSON.stringify(current)}); upstream copy moved, leaving the name alone`)
     return
   }
   await writeFile(target, retitled)
@@ -832,7 +868,7 @@ export async function assemblePayload(options: AssemblePayloadOptions): Promise<
   await flattenDeployedClosure(runtimeDir)
   for (const name of DEPLOY_ONLY_DOCS) await rm(join(runtimeDir, name), { force: true })
   // Before the smoke boot, so what gets verified is what ships.
-  await applyBrandTweaks(outDir)
+  await applyBrandTweaks(outDir, readsOfficialClientBuild(join(sourceRoot, ...CLIENT_BUILD_RECORD_RELATIVE)))
 
   const target = nodeDistTarget()
   if (nodeBinarySource !== undefined) {

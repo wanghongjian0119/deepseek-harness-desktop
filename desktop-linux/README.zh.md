@@ -116,17 +116,19 @@ pnpm install --no-frozen-lockfile
 pnpm run clean
 pnpm exec tsx desktop-linux/scripts/generate-deploy-root.ts
 pnpm exec tsx scripts/verify-runtime-closure.ts --manifest desktop-linux/deploy-root/package.json
-pnpm run build
+pnpm run build:official
 ```
+
+构建必须用 `build:official` 而不是 `pnpm run build`：只有官方档案会内联产品标题（`DSH_CLIENT_TITLE`）并让 `ui-brand-official` 渲染官方侧栏品牌；普通构建会退回「DSH 本地构建」的本地构建样式。载荷组装读取根构建写下的 `.dsh-build/client-build-environment.json`，档案不是 `official` 时才做旧的字串与尺寸微调，官方档案下原样保留产物。
 
 `pnpm run clean` 是必需步骤而非整理：上游会删除和改名包，被删包那套 gitignore 的 `lib/` 产物会留在合并结果里，随后让打包以"导出缺失"失败。依赖有变化后要重新生成 deploy root，把本包的 `version` 对齐工作区版本，并对合并触及的双语文档用 `pnpm run verify-translation-pairing --write <文件>` 重录。
 
 ## 测试
 
-壳的用例跑在仓库统一的 vitest 配置下：
+壳的用例跑在本包自己的 vitest 配置下（在仓库根跑会命中根配置的 include 白名单）：
 
 ```sh
-pnpm exec vitest run desktop-linux/tests
+cd desktop-linux && pnpm exec vitest run
 ```
 
 覆盖载荷解析、就绪行解析、服务启动器的 spawn 参数、更新任务的源码与下载行为、镜像预检与子进程环境（含系统代理）、品牌改写，以及更新提示的记录。`src/updater/update-job.ts` 刻意只用按需 import 引入 `electron`，因此这些用例可以在 Electron 运行时之外运行。

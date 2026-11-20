@@ -765,7 +765,10 @@ export async function runSourceUpdate(options: RunSourceUpdateOptions): Promise<
     }
 
     progress('build', '构建 lib 与 web 产物')
-    await run('build', currentNodeBinary, [pnpmCjs, 'run', 'build'], srcRoot, log, env)
+    // The official profile is what the shipped build uses: it embeds the product
+    // title and lets `ui-brand-official` render the sidebar brand. A plain build
+    // would silently fall back to the "DSH Local Build" local-build branding.
+    await run('build', currentNodeBinary, [pnpmCjs, 'run', 'build:official'], srcRoot, log, env)
 
     progress('assemble', '准备桌面 deploy-root 并组装新载荷')
     if (await ensureDesktopDeployRoot(srcRoot)) {

@@ -116,17 +116,19 @@ pnpm install --no-frozen-lockfile
 pnpm run clean
 pnpm exec tsx desktop-linux/scripts/generate-deploy-root.ts
 pnpm exec tsx scripts/verify-runtime-closure.ts --manifest desktop-linux/deploy-root/package.json
-pnpm run build
+pnpm run build:official
 ```
+
+Build with `build:official`, not `pnpm run build`: only the official profile embeds the product title (`DSH_CLIENT_TITLE`) and lets `ui-brand-official` render the official sidebar brand; a plain build falls back to the "DSH Local Build" local-build styling. Payload assembly reads the root build's `.dsh-build/client-build-environment.json` and applies the older string and sizing tweaks only when the profile is not `official`.
 
 `pnpm run clean` is required rather than tidy-up: upstream deletes and renames packages, and a deleted package's gitignored `lib/` survives the merge, then fails the next bundle with a missing export. Regenerate the deploy root after any dependency change, set this package's `version` to the workspace version, and re-record any paired document the merge touched with `pnpm run verify-translation-pairing --write <file>`.
 
 ## Tests
 
-The shell's specs run under the repository's vitest configuration:
+The shell's specs run under this package's own vitest configuration (from the repository root the root config's include list wins and finds nothing):
 
 ```sh
-pnpm exec vitest run desktop-linux/tests
+cd desktop-linux && pnpm exec vitest run
 ```
 
 They cover payload resolution, the readiness-line parser, the server launcher's spawn arguments, the update job's source and download behavior, the registry preflight and the subprocess environment (including the system proxy), the brand rewrites, and the offer bookkeeping. `src/updater/update-job.ts` imports `electron` on demand only, so these specs run outside an Electron runtime.
