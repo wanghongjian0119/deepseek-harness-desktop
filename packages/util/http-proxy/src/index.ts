@@ -22,5 +22,7 @@ export {
   proxyEnvironmentForChild,
   proxyRouteFor,
   type DispatcherOptions,
+  type InstallProxyOptions,
   type ProxyRoute,
 } from './install.ts'
+export { type ProxyHealthOptions } from './health.ts'

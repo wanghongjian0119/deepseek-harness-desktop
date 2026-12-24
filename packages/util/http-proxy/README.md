@@ -56,6 +56,8 @@ Loopback is always bypassed — `localhost`, the whole `127.0.0.0/8` range, `::1
 
 A proxy value the package cannot use — a SOCKS or PAC URL, an unparseable string, an unsupported scheme — is reported and skipped, and that scheme connects directly. The variable may have been exported for other tools, so it must not stop the agent from starting.
 
+A loopback proxy is also probed. When `HTTP_PROXY` or `HTTPS_PROXY` names `127.0.0.1`, `localhost`, or another loopback address, the package connects to that port every 10 seconds; while the port refuses connections, requests go direct, and when it accepts connections again routing returns to the proxy without a restart. Only loopback proxies are probed: an unreachable remote proxy still fails the request rather than bypassing an operator's network policy. The probe interval and timeout are `health.intervalMs` and `health.timeoutMs` on `installProxyFromEnvironment`'s options; `health.enabled: false` restores the previous behavior. State changes are reported once through the install's report callback, naming the host and port only.
+
 -----
 
 <a id="understand-the-implementation"></a>

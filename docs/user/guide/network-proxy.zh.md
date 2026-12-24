@@ -45,6 +45,8 @@ export NO_PROXY=internal.example.com,.corp.example.com,registry.local
 
 ## 值得知道的限制
 
+**本地代理退出不会让 DSH 断网。** 当 `HTTP_PROXY` 或 `HTTPS_PROXY` 指向 `127.0.0.1:7890` 这类 loopback 地址时，DSH 每 10 秒探测一次该端口。没有进程监听期间请求走直连；代理软件重新启动后，路由自动回到它，无需重启 DSH。远程代理不会被探测，因此不可达的公司网关仍然让请求失败，而不会绕过网络策略。
+
 **不支持 SOCKS 代理。** `socks5://` 形式的值会在启动时被报告并跳过，指定它的那个 scheme 转为直连——把 `HTTPS_PROXY=socks5://…` 与一个可用的 `HTTP_PROXY` 一起设置时，`https:` 会保持直连，而不会去借用 HTTP 代理。请把变量指向代理软件的 HTTP 端口——多数软件两者都提供，且 HTTP 端口通常就在相邻的端口号上。
 
 **只设 `ALL_PROXY` 也够用。** DSH 会用它为两种协议兜底，尽管 Node 与 curl 在这一点上并不一致。显式设置 `HTTPS_PROXY` 仍然更清楚。

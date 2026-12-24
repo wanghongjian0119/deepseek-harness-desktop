@@ -75,9 +75,10 @@ function proxyAll(noProxy?: string): { get(name: string): { value: string } | un
 /** Install and collect whatever the resolution reported, so a case can assert on both. */
 async function install(
   lookup: { get(name: string): { value: string } | undefined },
+  options: { health?: { enabled?: boolean } } = {},
 ): Promise<{ dispose: () => Promise<void>; reported: string[] }> {
   const reported: string[] = []
-  const dispose = await installProxyFromEnvironment(lookup, (message) => { reported.push(message) })
+  const dispose = await installProxyFromEnvironment(lookup, (message) => { reported.push(message) }, options)
   return { dispose, reported }
 }
 
@@ -341,7 +342,7 @@ describe('proxyEnvironmentForChild', () => {
       // The launcher installs first; a second `installProxyFromEnvironment` layers another policy over it.
       const outer = await install(env({ HTTP_PROXY: proxyUrl, HTTPS_PROXY: proxyUrl, NO_PROXY: 'example.com' }))
       try {
-        const inner = await install(env({ HTTP_PROXY: nestedUrl, HTTPS_PROXY: nestedUrl }))
+        const inner = await install(env({ HTTP_PROXY: nestedUrl, HTTPS_PROXY: nestedUrl }), { health: { enabled: false } })
         try {
           const child = proxyEnvironmentForChild()
           // The user named no HTTPS proxy, so this scheme carries whichever policy is active. Reading

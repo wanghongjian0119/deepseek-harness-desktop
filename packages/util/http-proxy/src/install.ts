@@ -17,6 +17,7 @@ import {
   type EnvLookup,
   type ProxyPolicy,
 } from './policy.ts'
+import { createProxyHealthMonitor, type ProxyHealthMonitor, type ProxyHealthOptions } from './health.ts'
 
 
 /** The active policy, or `undefined` until one is installed. Process-wide, like the dispatcher it tracks. */
@@ -36,6 +37,9 @@ let inheritedProxyEnv: Readonly<Record<string, string | undefined>> | undefined
 
 /** The dispatcher installed with {@link active}, so a route can hand back the one already routing. */
 let installed: Dispatcher | undefined
+
+/** Reachability of the active policy's loopback proxies; undefined until a policy installs one. */
+let health: ProxyHealthMonitor | undefined
 
 /**
  * How this process must send one request.
@@ -62,6 +66,12 @@ export interface DispatcherOptions {
   readonly allowH2?: boolean
 }
 
+/** Dispatcher choices plus the loopback health probe policy. */
+export interface InstallProxyOptions extends DispatcherOptions {
+  /** Loopback proxy reachability probes. */
+  readonly health?: ProxyHealthOptions
+}
+
 /**
  * Translate the optional policy into undici's Agent option, preserving its own default when unset.
  * @param options - dispatcher choices.
@@ -82,7 +92,8 @@ export function proxyRouteFor(url: URL): ProxyRoute {
   const dispatcher = installed
   if (policy === undefined || dispatcher === undefined) return DIRECT_ROUTE
   const proxy = proxyForUrl(policy, url)
-  return proxy === undefined ? DIRECT_ROUTE : { proxied: true, proxy, dispatcher }
+  if (proxy === undefined || health?.isReachable(proxy) === false) return DIRECT_ROUTE
+  return { proxied: true, proxy, dispatcher }
 }
 
 /**
@@ -171,7 +182,7 @@ async function createPolicyDispatcher(policy: ProxyPolicy, options: DispatcherOp
       // undici declares this parameter as `Object`, discarding the pool options it actually passes.
       const passed = passedOptions as Pool.Options
       const proxy = proxyForUrl(policy, new URL(origin.toString()))
-      if (proxy !== undefined) return new ProxyAgent({ ...passed, uri: proxy, ...h2 })
+      if (proxy !== undefined && health?.isReachable(proxy) !== false) return new ProxyAgent({ ...passed, uri: proxy, ...h2 })
       // What undici's own default factory builds for these options, which `factory` replaces
       // wholesale. It reaches for a bare `Client` only at `connections: 1`, an option this
       // dispatcher never carries: it is constructed with undici's defaults.
@@ -193,11 +204,17 @@ async function createPolicyDispatcher(policy: ProxyPolicy, options: DispatcherOp
  * credentials. A worker that needs the policy has to be handed one explicitly and install it itself.
  *
  * @param policy - the resolved policy to install.
- * @param options - optional dispatcher overrides; `allowH2` unset keeps undici's own default.
- * @returns a disposer restoring the previous dispatcher, policy, and environment, then closing the agent.
+ * @param options - dispatcher choices and the loopback health probe policy.
+ * @param report - receives one message per loopback proxy reachability change.
+ * @returns a disposer restoring the previous dispatcher, policy, environment, and health monitor, then closing the agent.
  */
-async function installGlobalProxy(policy: ProxyPolicy, options: DispatcherOptions = {}): Promise<() => Promise<void>> {
+async function installGlobalProxy(
+  policy: ProxyPolicy,
+  options: InstallProxyOptions,
+  report: (message: string) => void,
+): Promise<() => Promise<void>> {
   const previousPolicy = active
+  const previousHealth = health
   if (policy.source === 'none') {
     // A direct policy mounted over an installed one must actually stop proxying. Recording the policy
     // alone would leave the previous agent as the global dispatcher, so a plain `fetch()` would keep
@@ -205,8 +222,10 @@ async function installGlobalProxy(policy: ProxyPolicy, options: DispatcherOption
     // silent no-op. With nothing installed there is nothing to displace.
     if (previousPolicy === undefined) {
       active = policy
+      health = undefined
       return () => {
         active = previousPolicy
+        health = previousHealth
         return Promise.resolve()
       }
     }
@@ -222,28 +241,41 @@ async function installGlobalProxy(policy: ProxyPolicy, options: DispatcherOption
     undici.setGlobalDispatcher(direct)
     active = policy
     installed = undefined
+    health = undefined
     return async () => {
       undici.setGlobalDispatcher(previous)
       active = previousPolicy
       installed = previousInstalled
+      health = previousHealth
       restoreEnv?.()
       await direct.close()
     }
   }
-  const restoreEnv = applyPolicyEnv(policy)
-  const { getGlobalDispatcher, setGlobalDispatcher } = await import('undici')
-  const previousDispatcher = getGlobalDispatcher()
-  const previousInstalled = installed
-  const agent = await createPolicyDispatcher(policy, options)
-  setGlobalDispatcher(agent)
-  active = policy
-  installed = agent
-  return async () => {
-    setGlobalDispatcher(previousDispatcher)
-    active = previousPolicy
-    installed = previousInstalled
-    restoreEnv()
-    await agent.close()
+  const proxies = [...new Set([policy.httpProxy, policy.httpsProxy].filter((value): value is string => value !== undefined))]
+  const monitor = await createProxyHealthMonitor(proxies, report, options.health)
+  health = monitor
+  try {
+    const restoreEnv = applyPolicyEnv(policy)
+    const { getGlobalDispatcher, setGlobalDispatcher } = await import('undici')
+    const previousDispatcher = getGlobalDispatcher()
+    const previousInstalled = installed
+    const agent = await createPolicyDispatcher(policy, options)
+    setGlobalDispatcher(agent)
+    active = policy
+    installed = agent
+    return async () => {
+      setGlobalDispatcher(previousDispatcher)
+      active = previousPolicy
+      installed = previousInstalled
+      monitor.dispose()
+      health = previousHealth
+      restoreEnv()
+      await agent.close()
+    }
+  } catch (error) {
+    monitor.dispose()
+    health = previousHealth
+    throw error
   }
 }
 
@@ -266,6 +298,10 @@ async function installGlobalProxy(policy: ProxyPolicy, options: DispatcherOption
  * The bypass list is always the resolved one. It only ever adds the loopback entries to what
  * the user wrote, so nothing is lost, and the child stops sending its own localhost traffic to a
  * proxy that cannot route it.
+ *
+ * A loopback proxy the process monitor reports unreachable is removed from the overlay, so the
+ * child takes the same direct route as its parent. A remote proxy is kept: the monitor never
+ * probes one.
  *
  * The flag reaches only Node 22.21+ and 24+; an older runtime keeps that child direct. Such a child
  * also matches bypass entries with Node's own `NO_PROXY` rules, which differ from this package's in
@@ -296,7 +332,14 @@ export function proxyEnvironmentForChild(): Readonly<Record<string, string | und
     const named = field !== 'noProxy' && names.some(name => inherited[name] !== undefined)
     for (const name of names) overlay[name] = named ? inherited[name] : resolved
   }
+  // A loopback proxy the process monitor reports unreachable is removed so the child takes the same
+  // direct route as its parent. A remote proxy stays: the monitor never probes one.
+  for (const name of [...POLICY_ENV_NAMES.httpProxy, ...POLICY_ENV_NAMES.httpsProxy]) {
+    const value = overlay[name]
+    if (value !== undefined && health?.isReachable(value) === false) overlay[name] = undefined
+  }
   const parsedByNode = [...POLICY_ENV_NAMES.httpProxy, ...POLICY_ENV_NAMES.httpsProxy]
+  if (parsedByNode.every(name => overlay[name] === undefined)) delete overlay.NODE_USE_ENV_PROXY
   if (parsedByNode.some(name => overlay[name] !== undefined && !isSupportedProxyUrl(overlay[name]))) {
     delete overlay.NODE_USE_ENV_PROXY
   }
@@ -315,18 +358,18 @@ export function proxyEnvironmentForChild(): Readonly<Record<string, string | und
  * must not stop the agent from starting.
  *
  * @param env - the launch environment, whose own layering already prefers real variables over `.env` files.
- * @param report - receives one message per rejected value, in the order the values were considered.
- * @param options - optional dispatcher overrides; `allowH2` unset keeps undici's own default.
- * @returns a disposer restoring the previous dispatcher, policy, and environment.
+ * @param report - receives one message per rejected value, in the order considered, and one per loopback proxy reachability change.
+ * @param options - dispatcher choices and the loopback health probe policy.
+ * @returns a disposer restoring the previous dispatcher, policy, environment, and health monitor.
  */
 export async function installProxyFromEnvironment(
   env: EnvLookup,
   report: (message: string) => void,
-  options: DispatcherOptions = {},
+  options: InstallProxyOptions = {},
 ): Promise<() => Promise<void>> {
   const { policy, diagnostics } = resolveProxyPolicy(env)
   for (const diagnostic of diagnostics) report(diagnostic.message)
-  return await installGlobalProxy(policy, options)
+  return await installGlobalProxy(policy, options, report)
 }
 
 /**

@@ -3,6 +3,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 /** Every dispatcher this suite's mocked undici constructed, in construction order. */
 const constructed = vi.hoisted(() => [] as { kind: string; options: Record<string, unknown> }[])
 
+/** Makes the next global-dispatcher assignment fail, to exercise installation cleanup. */
+const mockState = vi.hoisted(() => ({ failNextSet: false }))
+
 vi.mock('undici', () => {
   class StubDispatcher {
     async close(): Promise<void> {}
@@ -31,7 +34,12 @@ vi.mock('undici', () => {
     Pool,
     ProxyAgent,
     getGlobalDispatcher: () => dispatcher,
-    setGlobalDispatcher: () => undefined,
+    setGlobalDispatcher: () => {
+      if (mockState.failNextSet) {
+        mockState.failNextSet = false
+        throw new Error('setGlobalDispatcher failed')
+      }
+    },
   }
 })
 
@@ -64,7 +72,7 @@ describe('HTTP/2 is opt-out, not the default', () => {
     const dispose = await installProxyFromEnvironment(
       env({ HTTPS_PROXY: 'http://127.0.0.1:9' }),
       () => undefined,
-      { allowH2: false },
+      { allowH2: false, health: { enabled: false } },
     )
     try {
       const agent = lastOf('Agent')
@@ -128,6 +136,21 @@ describe('HTTP/2 is opt-out, not the default', () => {
     } finally {
       await dispatcher.close()
     }
+  })
+
+  it('disposes the health monitor when installation fails', async () => {
+    mockState.failNextSet = true
+    await expect(installProxyFromEnvironment(
+      env({ HTTP_PROXY: 'http://127.0.0.1:9' }),
+      () => undefined,
+      { health: { intervalMs: 1000, timeoutMs: 20 } },
+    )).rejects.toThrow('setGlobalDispatcher failed')
+    const dispose = await installProxyFromEnvironment(
+      env({ HTTP_PROXY: 'http://127.0.0.1:9' }),
+      () => undefined,
+      { health: { enabled: false } },
+    )
+    await dispose()
   })
 
   it('pins the direct dispatcher of a policy layered over an installed proxy', async () => {

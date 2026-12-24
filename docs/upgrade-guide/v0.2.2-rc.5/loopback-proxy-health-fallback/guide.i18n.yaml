@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.2-rc.5/loopback-proxy-health-fallback/guide.md
+/:
+  en: ba140e144a4b84e8
+  zh: 1c7cefc1b2208ee3
+/a-stopped-loopback-proxy-falls-back-to-a-direct-connection:
+  en: 7555178618854781
+  zh: abb132700d644dac
+/a-stopped-loopback-proxy-falls-back-to-a-direct-connection/change:
+  en: 8b0e5dcc4e31ac0a
+  zh: 13d8d026e58215d1
+/a-stopped-loopback-proxy-falls-back-to-a-direct-connection/migration:
+  en: 8de5d1ab4466187b
+  zh: 238274770b373fa6

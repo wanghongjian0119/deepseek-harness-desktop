@@ -56,6 +56,8 @@ loopback 始终被绕过——`localhost`、整个 `127.0.0.0/8` 段、`::1`、`
 
 本包无法使用的代理值——SOCKS 或 PAC URL、无法解析的字符串、不受支持的协议——会被报告并跳过，该 scheme 转为直连。该变量可能是用户为其他工具导出的，不应因此阻止 agent（智能体）启动。
 
+loopback 代理还会被探测。当 `HTTP_PROXY` 或 `HTTPS_PROXY` 指定 `127.0.0.1`、`localhost` 或另一个 loopback 地址时，本包每 10 秒连接一次该端口；端口拒绝连接期间请求走直连，端口重新接受连接后路由自动回到代理，无需重启。只有 loopback 代理会被探测：不可达的远程代理仍然让请求失败，而不会绕过运维方依赖的网络策略。探测间隔与超时由 `installProxyFromEnvironment` 选项上的 `health.intervalMs` 与 `health.timeoutMs` 指定；`health.enabled: false` 恢复原有行为。状态变化会通过安装时的 report 回调报告一次，只包含主机与端口。
+
 -----
 
 <a id="understand-the-implementation"></a>
