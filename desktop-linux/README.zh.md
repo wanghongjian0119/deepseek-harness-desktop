@@ -35,7 +35,7 @@ DeepSeek Harness Web GUI 的 Electron 桌面壳，**仅 Linux**（`.deb` 与 App
 
 ## 开发
 
-需要已构建的仓库（根目录 `pnpm run build`）与已安装的工作区（`pnpm install`）。
+需要已构建的仓库（根目录 `pnpm run build:official`——载荷只接受官方档案，见下文「跟进上游」）与已安装的工作区（`pnpm install`）。
 
 ```sh
 pnpm --filter @deepseek-ai/dsh-desktop-linux run build          # compile the shell (tsc → lib/)
@@ -65,31 +65,30 @@ Linux 备注：
 
 `build:payload` 会用与窗口完全相同的参数启动暂存载荷，因此要求 CLI 接受这些参数。本检出里的 `apps/cli` 声明了 `--no-open`、`--port 0` 与 `--host`，因此冒烟直接针对本检出刚构建出的载荷运行，不需要预置载荷。
 
-### 品牌行改写
+### 品牌行（只接受官方档案）
 
-[`src/payload-builder.ts`](src/payload-builder.ts) 在 deploy 闭包落地之后、冒烟之前执行 `applyBrandTweaks`，因此冒烟校验的就是最终交付物。它把两份字典里的 `brand.localBuild` 词条改写为产品名，并把堆叠式源码构建品牌行调整为发布级尺寸：只匹配构建哈希 CSS module 规则里的类名后缀，且只替换完整的声明位置。两项改写都是尽力而为：标记结构不同的客户端包——包括本就已经渲染出目标名称与尺寸的那种——会被记录后原样保留，而不是让构建失败。
+载荷组装在 deploy 闭包落地之后、冒烟之前读根构建写下的 `.dsh-build/client-build-environment.json`：档案不是 `official` 时直接失败，报错点名 `pnpm run build:official`。官方档案下客户端自己内联产品标题（`DSH_CLIENT_TITLE`），并由 `ui-brand-official` 填侧栏品牌槽位（鲸鱼标与官方字标），载荷不再改写任何客户端包——以前那套 locale 改名与字号放大已删除，它只会把官方字标塞进按版本条尺寸预留的盒子里。
 
-## 更新中心（源码级）
+## 更新中心（版本级）
 
-本仓库不发布后端安装包，因此应用跟踪的是所配置源码仓库的 **master commit SHA**，而不是版本号。每次启动、以及运行期间每 6 小时，壳会把载荷记录的 `sourceRef` 与该分支头部对比；只有该头部是载荷 ref 的后代才算新代码，此时对每个新的上游 SHA **只自动打开一次**应用内**更新中心**（记录在 `~/.dsh/desktop/offered-update.json`；不使用系统通知）。头部落后于、已分叉、或无法与载荷 ref 定位（常见于更新源不含载荷那个提交）时一律不提供安装，窗口改为说明该关系。窗口顶部常显菜单包含标准的 **文件 / 编辑 / 视图** 三项——退出、剪贴板、重新加载、缩放、全屏——以及 **更新 → 打开更新中心**（`CmdOrCtrl+U`），可随时打开同一窗口。在窗口内可检查、下载、安装并查看进度；确认后任务会：
+载荷本身就是一份安装好的 `@deepseek-ai/dsh` 闭包，因此更新就是安装一个更新的发布版本：壳读取 npm 镜像上该包的版本列表，与载荷记录的 `sourceRef` 做语义化版本比较。每次启动、以及运行期间每 6 小时检查一次；有更新时对每个新版本**只自动打开一次**应用内**更新中心**（记录在 `~/.dsh/desktop/offered-update.json`，不使用系统通知）。载荷是预发布版时预发布候选参与比较，稳定版载荷不会被推到预发布线上；发布源只有更旧版本、或载荷没有可比版本号时一律不提供安装，窗口改为说明该关系。菜单 **更新 → 打开更新中心**（`CmdOrCtrl+U`）可随时打开同一窗口。在窗口内可检查、安装并查看进度；确认后任务会：
 
-1. 取得目标源码——当 `DSH_DESKTOP_UPDATE_REPO_DIR` 指定的本地 git 仓库其 origin 与被跟踪仓库一致时优先用它（`git fetch` 后做 detach 的 `git worktree add`，并先 prune 以便中断的任务能恢复），否则下载源码包，且优先尝试 `codeload.github.com`，再退回 `github.com/<repo>/archive/<sha>.tar.gz` 这条重定向，
-2. 用内置 Node 引导声明的 pnpm 版本（store 与元数据缓存持久保存在 `~/.dsh/desktop` 下，不使用用户全局 pnpm store），
-3. 先落到一个能应答的镜像——优先所选镜像，它不通时换用其他内置镜像——再安装依赖并构建检出，复用历次更新已下载的内容，
-4. 组装新载荷（复用当前 Node 可执行文件）、启动冒烟通过后原子切换 `~/.dsh/desktop/payloads/current` 指针，
-5. 用新版本重启后端。
+1. 在暂存目录写入 `runtime/package.json`，用载荷自带的 Node 执行 `npm install --omit=dev`——先对候选镜像做健康检查，所选镜像不应答时改用其他内置镜像，
+2. 校验装出的版本号与请求版本一致，
+3. 复用当前载荷的 Node 运行时，组装 `payloads/<版本>`（`payload.json` 的 `sourceRef` 记录版本号），
+4. 启动冒烟：起后端并断言首页带 `__DSH_BOOT__` 启动清单，
+5. 原子切换 `~/.dsh/desktop/payloads/current` 指针，然后用新版本重启后端。
 
-下载与更新检查走 Electron 的 `net.fetch`，因而与应用自身窗口一样解析系统代理；每次尝试有 30 分钟超时与三次重试，因为大源码包在慢链路上很慢但仍在推进。子进程走同一条路：代理按各端点经 Chromium 网络栈解析后交给 pnpm、npm 与 git——它们本来只读环境变量，而在图形界面启动、代理配在桌面网络设置里时，这些变量是空的。已配置但不再接受连接的代理会被识别出来，任务转为直连，因此停掉的 VPN 或代理客户端不会让更新失败。旧载荷目录保留到下一次更新成功为止，构建失败不影响当前版本。Electron 壳本身不更新——只更新内置的后端代码。
+整个流程不下载源码、不安装工作区依赖、不构建 monorepo，因此没有构建环境可失败；本机实测一次升级约 45 秒。安装不执行包的 install 脚本（npm 11 默认拒绝未批准的脚本）：`node-pty` 的预编译包自带二进制，`spawn-helper` 的可执行位由任务补上。旧载荷目录保留到下一次成功更新；失败时 `current` 不动，暂存目录留给排查。Electron 壳本身不更新——只更新内置后端。
 
-更新检查在 `DSH_DESKTOP_UPDATE_TOKEN`、`GH_TOKEN` 或 `GITHUB_TOKEN` 提供令牌时带上它，否则使用 `gh auth token` 报告的凭据。令牌只发给 API 主机，并把 GitHub 的限额从每个 IP 每小时 60 次（同一代理出口地址后的所有用户共享）提高到 5000 次；没有令牌时检查仍以匿名方式执行。
+检查与下载走 Electron 的 `net.fetch`，因而与应用自身窗口一样解析系统代理；安装子进程继承同一条路由，代理已配置但端口不通时转直连。启动检查使用的镜像可用 `DSH_DESKTOP_NPM_REGISTRY` 指定。
 
 要求与注意事项：
 
-- **联网**（更新时），外加几分钟 CPU 与数 GB 临时磁盘（构建树，成功后清理）。
-- **信任**：更新会从配置的仓库下载并构建代码、执行其 postinstall 脚本——等同于对该仓库执行 `git pull && pnpm install`。默认是官方 `deepseek-ai/deepseek-harness` 的 master 分支，可用 `DSH_DESKTOP_UPDATE_REPO` 覆盖。
-- 所有会解析包的子进程——安装、构建、载荷 deploy——共用 `~/.dsh/desktop/pnpm-store` 这一个持久 store 与 `~/.dsh/desktop/pnpm-cache` 这一个元数据缓存，而不是 `~/.local/share/pnpm`。pnpm 11 只接受 CLI 参数形式的这两个路径，因此更新任务把它们（连同镜像、`--prefer-offline` 与取数调优参数）交给每个此类命令；不带它时 deploy 会对被清空的更新工作目录下那两个新目录解析，并重新下载整份闭包。因此 root 拥有的全局 store（来自 `sudo pnpm`）不会以 EACCES 让任务失败。
-- 更新是**在更新中心内确认而非静默**：只有点击 **下载并安装** 后才会开始数分钟的重新构建。
-- 更新中心可在安装前选择 **npm 镜像**（npmmirror、腾讯云、华为云、官方）；任务会先对候选做健康检查，所选镜像不应答时改用其他内置镜像——日志区会写明实际使用的镜像，你的选择保持不变。下载与安装从一开始就会把详情写入日志区。
+- **联网**（安装时），一次约 200MB 下载与两分钟内的磁盘写入；不需要编译器，也不需要几 GB 构建树。
+- **信任**：更新会从所选镜像安装 `@deepseek-ai/dsh` 及其依赖闭包——等同于在该镜像上执行一次 `npm install`。
+- 更新是**在更新中心内确认而非静默**：只有点击 **下载并安装** 后才会开始安装。
+- 更新中心可在安装前选择 **npm 镜像**（npmmirror、腾讯云、华为云、官方）；任务会先对候选做健康检查，所选镜像不应答时改用其他内置镜像——日志区会写明实际使用的镜像，你的选择保持不变。
 
 ## Deploy root
 
@@ -131,7 +130,7 @@ pnpm run build:official
 cd desktop-linux && pnpm exec vitest run
 ```
 
-覆盖载荷解析、就绪行解析、服务启动器的 spawn 参数、更新任务的源码与下载行为、镜像预检与子进程环境（含系统代理）、品牌改写，以及更新提示的记录。`src/updater/update-job.ts` 刻意只用按需 import 引入 `electron`，因此这些用例可以在 Electron 运行时之外运行。
+覆盖载荷解析、就绪行解析、服务启动器的 spawn 参数、版本判定与安装任务、镜像预检与子进程环境（含系统代理）、品牌改写，以及更新提示的记录。`src/updater/electron-net.ts` 刻意只用按需 import 引入 `electron`，因此这些用例可以在 Electron 运行时之外运行。
 
 ## 已知限制与后续工作
 

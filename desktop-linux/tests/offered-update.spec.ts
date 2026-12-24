@@ -37,8 +37,13 @@ describe('offered-update persistence', () => {
     expect(JSON.parse(raw)).toEqual({ offeredSha: SHA_B })
   })
 
-  it('rejects a non-SHA string on write', () => {
-    expect(() => writeOfferedUpdateSha('not-a-sha', home)).toThrow(/invalid sha/)
+  it('accepts a release version, which names a payload directory too', () => {
+    writeOfferedUpdateSha('0.3.0-rc.4', home)
+    expect(readOfferedUpdateSha(home)).toBe('0.3.0-rc.4')
+  })
+
+  it('rejects a ref that cannot name a payload directory', () => {
+    expect(() => writeOfferedUpdateSha('bad/ref', home)).toThrow(/invalid sha/)
   })
 
   it('ignores a malformed on-disk record', async () => {

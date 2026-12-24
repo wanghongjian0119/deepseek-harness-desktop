@@ -35,7 +35,7 @@ The packaged app ships a launcher wrapper ([`scripts/dsh-desktop-launcher`](scri
 
 ## Development
 
-Requires a built repository (`pnpm run build` from the root) and the workspace installed (`pnpm install`).
+Requires a built repository (`pnpm run build:official` from the root — the payload accepts only the official profile, see "Following upstream" below) and the workspace installed (`pnpm install`).
 
 ```sh
 pnpm --filter @deepseek-ai/dsh-desktop-linux run build          # compile the shell (tsc → lib/)
@@ -65,31 +65,30 @@ Linux notes:
 
 `build:payload` boots the staged payload with the same arguments the window uses, so it needs a CLI that accepts them. The `apps/cli` in this checkout declares `--no-open`, `--port 0`, and `--host`, so the smoke runs against the payload this checkout just built and no staged payload is needed.
 
-### Brand row tweaks
+### Brand row (official profile only)
 
-[`src/payload-builder.ts`](src/payload-builder.ts) runs `applyBrandTweaks` after the deploy closure lands and before the smoke, so the smoke verifies what ships. It retitles the `brand.localBuild` locale entry in both dictionaries and restyles the stacked source-build brand row to release sizing, matching only the class-name suffix of build-hashed CSS-module rules and only whole declaration positions. Both rewrites are best-effort: a client bundle whose markup differs — including one that already renders the target name and sizing — is logged and left byte-identical rather than failed.
+Payload assembly reads `.dsh-build/client-build-environment.json` — written by the root build — after the deploy closure lands and before the smoke: a non-`official` profile fails outright, naming `pnpm run build:official`. Under the official profile the client inlines the product title (`DSH_CLIENT_TITLE`) and `ui-brand-official` fills the sidebar brand slots with the whale mark and wordmark, so the payload rewrites no client bundle. The former locale retitle and sizing pass is gone; it only forced the official wordmark into a box sized for a version chip.
 
-## Update Center (source-based)
+## Update Center (version-based)
 
-The repository publishes no backend installers, so the app tracks the **master commit SHA** of a configured source repository instead of a version number. On launch, and every six hours while running, the shell compares the payload's recorded `sourceRef` with that branch's head; only a head descending from the payload's ref counts as newer, and it opens the in-app **Update Center** once per new upstream SHA (persisted under `~/.dsh/desktop/offered-update.json`; not a system notification). A head that is behind, diverged from, or unplaceable against the payload's ref — typically a source repository that does not contain the payload's commit — never offers an install, and the window reports the relation instead. The always-visible menu bar carries the standard **文件 / 编辑 / 视图** menus — quit, clipboard roles, reload, zoom, fullscreen — beside **更新 → 打开更新中心** (`CmdOrCtrl+U`), which opens the same window at any time. From there you can check, download, install, and watch progress; after confirmation the job:
+The payload is itself an installed `@deepseek-ai/dsh` closure, so an update is a newer published version: the shell reads the package's version list from an npm mirror and compares it with the payload's recorded `sourceRef` by semantic version. It checks on launch and every six hours while running, and opens the in-app **Update Center** once per new version (persisted under `~/.dsh/desktop/offered-update.json`; not a system notification). Prerelease candidates take part while the payload is itself a prerelease, so a stable payload is never moved onto a prerelease line; a registry that publishes only older versions, or a payload with no comparable version, never offers an install and the window reports the relation instead. The always-visible menu bar carries the standard **文件 / 编辑 / 视图** menus — quit, clipboard roles, reload, zoom, fullscreen — beside **更新 → 打开更新中心** (`CmdOrCtrl+U`), which opens the same window at any time. From there you can check, install, and watch progress; after confirmation the job:
 
-1. obtains the target source — preferring a local git repository when `DSH_DESKTOP_UPDATE_REPO_DIR` names one whose origin matches the watched repository (`git fetch`, then a detached `git worktree add`, pruned first so an interrupted run recovers), and otherwise downloading the source archive, trying `codeload.github.com` before the `github.com/<repo>/archive/<sha>.tar.gz` redirect,
-2. bootstraps the declared pnpm version on the bundled Node (a persistent store and metadata cache under `~/.dsh/desktop`, not the user's global pnpm store),
-3. settles on a registry that answers — the selected mirror first, another built-in mirror when it does not — then installs dependencies and builds the checkout, reusing what earlier updates already downloaded,
-4. assembles a new payload (reusing the running Node executable), boot-smokes it, and atomically flips the `~/.dsh/desktop/payloads/current` pointer,
-5. restarts the backend with the new version.
+1. writes `runtime/package.json` in a staging directory and runs `npm install --omit=dev` on the payload's own Node — health-checking the candidate mirrors first and using another built-in mirror when the selected one does not answer,
+2. verifies the installed version is the one requested,
+3. reuses the running payload's Node runtime and assembles `payloads/<version>`, whose `payload.json` records the version as `sourceRef`,
+4. boot-smokes it: starts the backend and asserts the index carries the `__DSH_BOOT__` manifest,
+5. atomically flips the `~/.dsh/desktop/payloads/current` pointer and restarts the backend on the new version.
 
-Downloads and the update check run on Electron's `net.fetch`, so they resolve the system proxy the way the app's own window does; each attempt gets a 30-minute timeout and three retries, because a large archive over a slow link is slow but still progressing. The subprocesses inherit that same route: the proxy is resolved per endpoint over Chromium's stack and handed to pnpm, npm, and git, which otherwise read only the environment — empty under a GUI launch when the proxy lives in the desktop's network settings. A proxy that is configured but no longer accepts connections is detected and the job goes direct, so a stopped VPN or proxy client cannot fail the update. The old payload directory stays until the next successful update, so a failed build leaves the current version untouched. The Electron shell itself is not updated — only the bundled backend code.
+No source archive, workspace install, or monorepo build takes part, so there is no build environment left to fail; one update measured 45 seconds on this host. Package install scripts do not run (npm 11 refuses unapproved scripts): `node-pty` ships prebuilt binaries and the job restores the `spawn-helper` executable bit itself. The old payload directory stays until the next successful update; on failure `current` is untouched and the staging tree is kept for inspection. The Electron shell itself is not updated — only the bundled backend code.
 
-The update check presents a token when `DSH_DESKTOP_UPDATE_TOKEN`, `GH_TOKEN`, or `GITHUB_TOKEN` names one, and otherwise uses the credential `gh auth token` reports. The token is sent only to the API host and raises GitHub's limit from 60 requests per hour per IP, which every user behind one proxy exit address shares, to 5000; without one the check still runs unauthenticated.
+The check and the download run on Electron's `net.fetch`, so they resolve the system proxy the way the app's own window does; the install subprocess inherits the same route and goes direct when a configured proxy no longer accepts connections. `DSH_DESKTOP_NPM_REGISTRY` selects the mirror the launch-time check uses.
 
 Requirements and caveats:
 
-- **Network** at update time, plus a few minutes of CPU and a few GB of temporary disk for the build tree (removed after a successful swap).
-- **Trust**: an update downloads and builds code from the configured repository and runs its postinstall scripts — the same trust as `git pull && pnpm install` on that repository. The default is the official `deepseek-ai/deepseek-harness` master branch; override with `DSH_DESKTOP_UPDATE_REPO`.
-- Every subprocess that resolves packages — install, build, and the payload deploy — reads one persistent store at `~/.dsh/desktop/pnpm-store` and one metadata cache at `~/.dsh/desktop/pnpm-cache`, not `~/.local/share/pnpm`. pnpm 11 takes both paths only as CLI flags, so the updater hands them — with the registry, `--prefer-offline`, and the fetch tuning — to each such command; without them the deploy resolves against fresh directories under the wiped work directory and re-downloads the whole closure. A root-owned global store (from `sudo pnpm`) therefore cannot fail the job with EACCES.
-- Updates are **prompted inside the Update Center, not silent**: the multi-minute rebuild starts only after you click **下载并安装**.
-- The Update Center lets you pick an **npm registry mirror** (npmmirror, Tencent Cloud, Huawei Cloud, official) before install; the job health-checks the candidates and uses another built-in mirror when the selected one does not answer — the log panel names the registry actually in use, and your selection is left as you set it. Download and install steps stream detail into the log panel from the start.
+- **Network** at update time: roughly a 200MB download and under two minutes of disk writes. No compiler and no multi-GB build tree.
+- **Trust**: an update installs `@deepseek-ai/dsh` and its dependency closure from the selected mirror — the same trust as running `npm install` against that mirror.
+- Updates are **prompted inside the Update Center, not silent**: the install starts only after you click **下载并安装**.
+- The Update Center lets you pick an **npm registry mirror** (npmmirror, Tencent Cloud, Huawei Cloud, official) before install; the job health-checks the candidates and uses another built-in mirror when the selected one does not answer — the log panel names the registry actually in use, and your selection is left as you set it.
 
 ## The deploy root
 
@@ -131,7 +130,7 @@ The shell's specs run under this package's own vitest configuration (from the re
 cd desktop-linux && pnpm exec vitest run
 ```
 
-They cover payload resolution, the readiness-line parser, the server launcher's spawn arguments, the update job's source and download behavior, the registry preflight and the subprocess environment (including the system proxy), the brand rewrites, and the offer bookkeeping. `src/updater/update-job.ts` imports `electron` on demand only, so these specs run outside an Electron runtime.
+They cover payload resolution, the readiness-line parser, the server launcher's spawn arguments, the release comparison and the install job, the registry preflight and the subprocess environment (including the system proxy), the brand rewrites, and the offer bookkeeping. `src/updater/electron-net.ts` imports `electron` on demand only, so these specs run outside an Electron runtime.
 
 ## Known limitations and deferred work
 

@@ -18,20 +18,20 @@
   en: e0c2d00373dfe616
   zh: 0c60b015ad5e3b06
 /deepseek-ai-dsh-desktop-linux/development:
-  en: d47407309ffeb1c6
-  zh: fce25a92db453127
+  en: 882e78eddbd20d7a
+  zh: ea13d5904291012c
 /deepseek-ai-dsh-desktop-linux/packaging:
   en: 9915d79c8188b4aa
   zh: 559b37fc97f860cb
 /deepseek-ai-dsh-desktop-linux/packaging/assembling-from-this-checkout:
   en: aef4da5f537755e8
   zh: 2fd7cdc607ec9b39
-/deepseek-ai-dsh-desktop-linux/packaging/brand-row-tweaks:
-  en: 62d994ee103794df
-  zh: 0bc114388504e292
-/deepseek-ai-dsh-desktop-linux/update-center-source-based:
-  en: 22d794af6a207dab
-  zh: 7040baa7c100d339
+/deepseek-ai-dsh-desktop-linux/packaging/brand-row-official-profile-only:
+  en: 1e568e49e2fdd902
+  zh: c1bd3fb525ad30be
+/deepseek-ai-dsh-desktop-linux/update-center-version-based:
+  en: 79a524f6aa9f0428
+  zh: 31ba1693566c488c
 /deepseek-ai-dsh-desktop-linux/the-deploy-root:
   en: 6505851994f7cc63
   zh: 793b5dfd3a0c5fbc
@@ -39,8 +39,8 @@
   en: ec98ff949149d0f8
   zh: 13ab895414b18cae
 /deepseek-ai-dsh-desktop-linux/tests:
-  en: 6fd054ad0b076166
-  zh: e5a056c16edfa4ec
+  en: 4047de0295ef144f
+  zh: 20770bf5d24652e6
 /deepseek-ai-dsh-desktop-linux/known-limitations-and-deferred-work:
   en: 622d6ad91c0be967
   zh: 078deaab5e531cf5

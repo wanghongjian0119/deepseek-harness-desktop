@@ -14,17 +14,18 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { PayloadManifest } from '../payload.ts'
 import { dshHome } from '../payload.ts'
-import { checkForUpdate, updateRepo, type UpdateCheckResult } from './update-check.ts'
+import { checkRegistryRelease, type RegistryReleaseResult } from './npm-release.ts'
 import { chromiumFetch } from './electron-net.ts'
-import { resolveGitHubToken } from './github-token.ts'
 import {
   DEFAULT_NPM_MIRROR_ID,
   NPM_MIRRORS,
   registryPingUrl,
+  resolveNpmRegistry,
   selectReachableRegistry,
   type NpmMirror,
 } from './npm-mirrors.ts'
-import { runSourceUpdate, type UpdateProgress } from './update-job.ts'
+import { runRegistryUpdate } from './registry-update-job.ts'
+import type { UpdateProgress } from './update-job.ts'
 
 /** How long one registry health probe has to answer before the next candidate runs. */
 const REGISTRY_PROBE_TIMEOUT_MS = 6_000
@@ -114,6 +115,17 @@ function refLabel(sha: string | undefined): string {
   return shortRef(sha) ?? '未记录'
 }
 
+/** Host label of the default registry, shown where the update source is named. */
+function dshHomeRegistryLabel(): string {
+  const mirror = NPM_MIRRORS.find(entry => entry.id === DEFAULT_NPM_MIRROR_ID) ?? NPM_MIRRORS[0]
+  if (mirror === undefined) return 'npm registry'
+  try {
+    return new URL(mirror.url).host
+  } catch {
+    return mirror.url
+  }
+}
+
 /**
  * Mark an unreachable relation branch.
  * @param relation - impossible value; an unhandled typed variant fails at the call site.
@@ -124,38 +136,33 @@ function assertNeverRelation(relation: never): never {
 }
 
 /**
- * Update Center copy for one check result.
+ * Update Center copy for one registry release check.
  *
- * Only a branch head that descends from the payload's ref is installable —
- * the relation `available` reports — so the other relations explain why
- * nothing can be installed rather than reporting the app as up to date.
- * @param result - the comparison produced by {@link checkForUpdate}.
+ * Only a strictly newer published version is installable — the relation
+ * `available` reports — so the other relations explain why nothing can be
+ * installed rather than reporting the app as up to date.
+ * @param result - the comparison produced by {@link checkRegistryRelease}.
  * @returns the message and the severity it renders with.
  */
-export function describeUpdateCheck(
-  result: UpdateCheckResult,
+export function describeReleaseCheck(
+  result: RegistryReleaseResult,
 ): { message: string; messageKind: UpdateCenterState['messageKind'] } {
-  if (result.latestSha === undefined) {
-    return { message: '未能读取上游提交，请稍后重试。', messageKind: 'err' }
+  if (result.latestVersion === undefined) {
+    return { message: '未能读取发布版本，请稍后重试。', messageKind: 'err' }
   }
   switch (result.relation) {
     case 'ahead':
-      return { message: `发现新版本 ${refLabel(result.latestSha)}，可下载并安装。`, messageKind: 'warn' }
+      return { message: `发现新版本 ${result.latestVersion}，可下载并安装。`, messageKind: 'warn' }
     case 'identical':
-      return { message: '已是最新源码版本。', messageKind: 'ok' }
+      return { message: `已是最新版本（${result.latestVersion}）。`, messageKind: 'ok' }
     case 'behind':
       return {
-        message: `更新源基线（${refLabel(result.latestSha)}）落后于当前载荷（${refLabel(result.currentSha)}），不提供安装。`,
-        messageKind: 'warn',
-      }
-    case 'diverged':
-      return {
-        message: `更新源（${refLabel(result.latestSha)}）与当前载荷（${refLabel(result.currentSha)}）已分叉，无法快进安装。`,
+        message: `发布源最新版本（${result.latestVersion}）落后于当前载荷（${refLabel(result.currentVersion)}），不提供安装。`,
         messageKind: 'warn',
       }
     case 'unknown':
       return {
-        message: `无法确认更新源（${refLabel(result.latestSha)}）比当前载荷（${refLabel(result.currentSha)}）新，不提供安装。`,
+        message: `当前载荷未记录可比对的版本，无法确认发布源（${result.latestVersion}）更新，不提供安装。`,
         messageKind: 'warn',
       }
     default:
@@ -166,15 +173,15 @@ export function describeUpdateCheck(
 /** Build the initial UI state from the running payload. */
 export function initialUpdateCenterState(currentSha: string | undefined): UpdateCenterState {
   return {
-    repo: updateRepo(),
+    repo: dshHomeRegistryLabel(),
     currentSha,
     latestSha: undefined,
     available: false,
     busy: false,
     phase: 'idle',
     message: currentSha === undefined
-      ? '当前载荷未记录源码版本，无法自动更新。'
-      : '点击「检查更新」对比上游最新提交。',
+      ? '当前载荷未记录版本号，无法自动更新。'
+      : '点击「检查更新」获取发布源的最新版本。',
     messageKind: currentSha === undefined ? 'warn' : 'busy',
     registryId: DEFAULT_NPM_MIRROR_ID,
     mirrors: NPM_MIRRORS,
@@ -222,7 +229,7 @@ export class UpdateCenter {
   open(openOptions: { autoCheck?: boolean } = {}): void {
     this.state = {
       ...this.state,
-      repo: updateRepo(),
+      repo: dshHomeRegistryLabel(),
       currentSha: this.host.getPayload()?.manifest.sourceRef ?? this.state.currentSha,
     }
     if (this.window !== undefined && !this.window.isDestroyed()) {
@@ -269,13 +276,13 @@ export class UpdateCenter {
     this.window.webContents.send('update-center:event', payload)
   }
 
-  /** Compare the payload ref with upstream master. */
+  /** Compare the payload version with the registry's newest release. */
   private async runCheck(): Promise<UpdateCenterState> {
     if (this.state.busy) return this.snapshot()
     const currentSha = this.host.getPayload()?.manifest.sourceRef
     this.state = {
       ...this.state,
-      repo: updateRepo(),
+      repo: dshHomeRegistryLabel(),
       currentSha,
       busy: true,
       phase: 'checking',
@@ -285,21 +292,22 @@ export class UpdateCenter {
     this.pushState()
     try {
       // Chromium's stack resolves the system proxy; Node's global fetch does
-      // not, so a check behind a proxy would time out against a reachable GitHub.
-      const token = await resolveGitHubToken()
-      const result = await checkForUpdate({
-        ...(currentSha === undefined ? {} : { currentSha }),
+      // not, so a check behind a proxy would time out against a reachable registry.
+      const registryUrl = resolveNpmRegistry(this.state.registryId)
+      const result = await checkRegistryRelease({
+        registryUrl,
+        ...(currentSha === undefined ? {} : { currentVersion: currentSha }),
         fetchImpl: await chromiumFetch(),
-        ...(token === undefined ? {} : { token }),
       })
       const available = result.available
       this.state = {
         ...this.state,
-        latestSha: result.latestSha,
+        repo: new URL(registryUrl).host,
+        latestSha: result.latestVersion,
         available,
         busy: false,
         phase: 'idle',
-        ...describeUpdateCheck(result),
+        ...describeReleaseCheck(result),
       }
       this.pushState()
       return this.snapshot()
@@ -317,12 +325,12 @@ export class UpdateCenter {
     }
   }
 
-  /** Download, build, activate, and restart into the newer payload. */
+  /** Install the selected release, activate it, and restart into it. */
   private async runInstall(options: { registryId?: string } = {}): Promise<UpdateCenterState> {
     if (this.state.busy) return this.snapshot()
     const payload = this.host.getPayload()
-    const targetSha = this.state.latestSha
-    if (payload === undefined || targetSha === undefined || !this.state.available) {
+    const targetVersion = this.state.latestSha
+    if (payload === undefined || targetVersion === undefined || !this.state.available) {
       this.state = {
         ...this.state,
         message: '没有可安装的更新，请先检查更新。',
@@ -336,23 +344,23 @@ export class UpdateCenter {
       ...this.state,
       registryId,
       busy: true,
-      phase: 'download-source',
-      message: '开始下载并安装…',
+      phase: 'install',
+      message: '开始安装新版本…',
       messageKind: 'busy',
     }
     this.pushState()
     try {
-      // Probe before the multi-minute job: a mirror that does not answer costs
+      // Probe before the install: a mirror that does not answer costs
       // a few seconds here and a failed update later.
       const logLine = (line: string): void => { this.emit({ type: 'log', line }) }
       const registryUrl = await selectReachableRegistry(registryId, probeRegistry, logLine)
       this.emit({ type: 'log', line: `使用 npm 镜像：${registryUrl}` })
-      await runSourceUpdate({
-        repo: updateRepo(),
-        targetSha,
+      await runRegistryUpdate({
+        version: targetVersion,
         home: dshHome(),
         workDir: join(dshHome(), 'desktop', 'update-work'),
         currentNodeBinary: join(payload.root, payload.manifest.nodeBinary),
+        currentPayloadRoot: payload.root,
         registryUrl,
         onProgress: (progress: UpdateProgress) => {
           this.state = {
@@ -368,7 +376,7 @@ export class UpdateCenter {
       })
       this.state = {
         ...this.state,
-        currentSha: targetSha,
+        currentSha: targetVersion,
         available: false,
         busy: true,
         phase: 'finalize',
@@ -379,10 +387,10 @@ export class UpdateCenter {
       await this.host.restartBackend()
       this.state = {
         ...this.state,
-        currentSha: this.host.getPayload()?.manifest.sourceRef ?? targetSha,
+        currentSha: this.host.getPayload()?.manifest.sourceRef ?? targetVersion,
         busy: false,
         phase: 'done',
-        message: `已切换到 ${shortRef(targetSha)}。`,
+        message: `已切换到 ${targetVersion}。`,
         messageKind: 'ok',
       }
       this.pushState()

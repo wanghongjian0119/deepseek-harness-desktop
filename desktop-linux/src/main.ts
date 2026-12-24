@@ -10,12 +10,13 @@
  * second instance focuses the existing window, and a backend that dies or
  * fails to boot surfaces an actionable error dialog with a restart path.
  *
- * Source self-update: on launch (and every few hours) the shell compares the
- * payload's recorded source ref with the upstream master commit. When newer
- * code exists it opens the in-app Update Center (not a system notification).
- * From there the user can check, download, install, and watch progress; on
- * success the backend restarts on the new payload. The Electron shell itself
- * is not updated — only the bundled backend.
+ * Version self-update: on launch (and every few hours) the shell compares the
+ * payload's recorded source ref with the newest release the npm registry
+ * publishes. When a newer release exists it opens the in-app Update Center
+ * (not a system notification). From there the user can check, download,
+ * install, and watch progress; on success the backend restarts on the new
+ * payload. The Electron shell itself is not updated — only the bundled
+ * backend.
  *
  * The renderer is the plain remote web app over `http://127.0.0.1`; the
  * window is a sandboxed, nodeIntegration-free shell around it.
@@ -34,9 +35,9 @@ import { LOADING_HTML, splashStatusScript } from './splash.ts'
 import { shouldOpenExternally } from './external-url.ts'
 import { contextMenuTemplate } from './context-menu.ts'
 import { UpdateCenter } from './updater/update-center.ts'
-import { checkForUpdate } from './updater/update-check.ts'
+import { checkRegistryRelease } from './updater/npm-release.ts'
+import { resolveNpmRegistry } from './updater/npm-mirrors.ts'
 import { chromiumFetch } from './updater/electron-net.ts'
-import { resolveGitHubToken } from './updater/github-token.ts'
 import { readOfferedUpdateSha, writeOfferedUpdateSha } from './updater/offered-update.ts'
 
 /** Launcher flag that switches payload resolution to development mode. */
@@ -239,27 +240,26 @@ async function startBackend(): Promise<void> {
   }
 }
 
-/** Check upstream once and open the Update Center when newer code exists. */
+/** Check the registry once and open the Update Center when a newer release exists. */
 async function scheduleUpdateCheck(): Promise<void> {
   if (updateCheckBusy || activePayload?.manifest.sourceRef === undefined) return
   updateCheckBusy = true
   try {
     const home = dshHome()
     if (offeredUpdateSha === undefined) offeredUpdateSha = readOfferedUpdateSha(home)
-    const token = await resolveGitHubToken()
-    const result = await checkForUpdate({
-      currentSha: activePayload.manifest.sourceRef,
+    const result = await checkRegistryRelease({
+      currentVersion: activePayload.manifest.sourceRef,
+      registryUrl: resolveNpmRegistry(process.env.DSH_DESKTOP_NPM_REGISTRY),
       // Chromium's stack follows the system proxy; Node's global fetch does not.
       fetchImpl: await chromiumFetch(),
-      ...(token === undefined ? {} : { token }),
     })
-    if (result.available && result.latestSha !== undefined && result.latestSha !== offeredUpdateSha) {
-      offeredUpdateSha = result.latestSha
-      writeOfferedUpdateSha(result.latestSha, home)
+    if (result.available && result.latestVersion !== undefined && result.latestVersion !== offeredUpdateSha) {
+      offeredUpdateSha = result.latestVersion
+      writeOfferedUpdateSha(result.latestVersion, home)
       updateCenter.open({ autoCheck: true })
     }
   } catch (error) {
-    // A failed check (offline, API limit) is not an error surface; the next
+    // A failed check (offline, registry outage) is not an error surface; the next
     // interval or a manual menu click retries.
     console.log('[update] check failed:', error instanceof Error ? error.message : String(error))
   } finally {
